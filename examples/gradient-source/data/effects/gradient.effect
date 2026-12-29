@@ -1,0 +1,40 @@
+uniform float4x4 ViewProj;
+uniform float2 size;       // source size in pixels
+uniform float2 direction;  // unit vector the gradient runs along
+uniform float4 color_a;    // linear light, straight alpha
+uniform float4 color_b;
+
+struct VertData {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertData VSDefault(VertData v_in)
+{
+	VertData v_out;
+	v_out.pos = mul(float4(v_in.pos.xyz, 1.0), ViewProj);
+	v_out.uv  = v_in.uv;
+	return v_out;
+}
+
+float4 PSGradient(VertData v_in) : TARGET
+{
+	// Project the pixel on the direction, then scale so the corners land on 0 and 1
+	float2 p = (v_in.uv - 0.5) * size;
+	float span = dot(abs(direction), size);
+	float t = saturate(dot(p, direction) / span + 0.5);
+
+	// Mix premultiplied so a transparent end does not bleed its color
+	float a = lerp(color_a.a, color_b.a, t);
+	float3 rgb = lerp(color_a.rgb * color_a.a, color_b.rgb * color_b.a, t);
+	return float4(rgb / max(a, 0.0001), a);
+}
+
+technique Draw
+{
+	pass
+	{
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSGradient(v_in);
+	}
+}

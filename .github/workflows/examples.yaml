@@ -1,0 +1,40 @@
+name: Examples
+on:
+  push:
+    branches: [main]
+    paths: ['examples/**', 'tests/**', '.github/workflows/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  OBS_VERSION: 33.0.3
+  OBS_SHA256: 5056f517efafcf720047fb3848e5c04398ddbd9caea548f5e2024ed32c97689a
+
+jobs:
+  ubuntu:
+    name: Build and smoke test
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install OBS and build tools
+        run: |
+          deb="OBS-Studio-${OBS_VERSION}-Ubuntu-26.04-x86_64.deb"
+          curl --fail --location --silent --show-error --retry 3 --output "/tmp/${deb}" \
+            "https://github.com/obsproject/obs-studio/releases/download/${OBS_VERSION}/${deb}"
+          echo "${OBS_SHA256}  /tmp/${deb}" | sha256sum --check
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends "/tmp/${deb}" build-essential cmake ninja-build \
+            pkg-config qt6-base-dev libsimde-dev libx11-dev libgl1-mesa-dri xvfb xauth
+          sudo ldconfig
+
+      - name: Build
+        run: |
+          cmake -S examples -B build -G Ninja -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build
+
+      - name: Smoke test
+        run: xvfb-run --auto-servernum ctest --test-dir build --output-on-failure

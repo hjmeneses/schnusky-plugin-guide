@@ -1,0 +1,313 @@
+diff --git a/.github/actions/package-plugin/action.yaml b/.github/actions/package-plugin/action.yaml
+index 11fdccf..031285c 100644
+--- a/.github/actions/package-plugin/action.yaml
++++ b/.github/actions/package-plugin/action.yaml
+@@ -90,7 +90,7 @@ runs:
+           --target ubuntu-${{ inputs.target }}
+           --config ${{ inputs.config }}
+         )
+-        if (( ${+RUNNER_DEBUG} )) build_args+=(--debug)
++        if (( ${+RUNNER_DEBUG} )) package_args+=(--debug)
+ 
+         if [[ '${{ inputs.package }}' == 'true' ]] package_args+=(--package)
+ 
+diff --git a/.github/scripts/Build-Windows.ps1 b/.github/scripts/Build-Windows.ps1
+index d56e61d..83b8bc7 100644
+--- a/.github/scripts/Build-Windows.ps1
++++ b/.github/scripts/Build-Windows.ps1
+@@ -47,6 +47,9 @@ function Build {
+     Push-Location -Stack BuildTemp
+     Ensure-Location $ProjectRoot
+ 
++    $BuildSpec = Get-Content -Path "${ProjectRoot}/buildspec.json" -Raw | ConvertFrom-Json
++    $ProductName = $BuildSpec.name
++
+     $CmakeArgs = @('--preset', "windows-ci-${Target}")
+     $CmakeBuildArgs = @('--build')
+     $CmakeInstallArgs = @()
+diff --git a/.github/scripts/package-macos b/.github/scripts/package-macos
+index 8d1b29d..b75397d 100755
+--- a/.github/scripts/package-macos
++++ b/.github/scripts/package-macos
+@@ -130,7 +130,7 @@ package() {
+     }
+ 
+     if (( codesign && notarize )) {
+-      if ! [[ ${CODESIGN_IDENT} != '-' && ${CODESIGN_TEAM} && {CODESIGN_IDENT_USER} && ${CODESIGN_IDENT_PASS} ]] {
++      if ! [[ ${CODESIGN_IDENT} != '-' && ${CODESIGN_TEAM} && ${CODESIGN_IDENT_USER} && ${CODESIGN_IDENT_PASS} ]] {
+         log_error "Notarization requires Apple ID and application password."
+         return 2
+       }
+diff --git a/.github/scripts/utils.zsh/setup_ubuntu b/.github/scripts/utils.zsh/setup_ubuntu
+index 7651f04..598b7fe 100644
+--- a/.github/scripts/utils.zsh/setup_ubuntu
++++ b/.github/scripts/utils.zsh/setup_ubuntu
+@@ -35,32 +35,32 @@ if (( ! (${skips[(Ie)all]} + ${skips[(Ie)deps]}) )) {
+     sudo apt-get install ${apt_args} gcc-${${target##*-}//_/-}-linux-gnu g++-${${target##*-}//_/-}-linux-gnu
+   }
+ 
+-  sudo add-apt-repository --yes ppa:obsproject/obs-studio
+-  sudo apt update
++  # Pinned OBS release package for the runner's Ubuntu version and architecture
++  local ubuntu_version host_arch obs_version obs_hash obs_package
++  ubuntu_version=$(. /etc/os-release && print -r -- ${VERSION_ID})
++  host_arch=$(uname -m)
++  obs_version=$(jq -er '.dependencies["obs-studio"].version' buildspec.json)
++  obs_hash=$(jq -er --arg key "ubuntu-${ubuntu_version}-${host_arch}" \
++    '.dependencies["obs-studio"].hashes[$key]' buildspec.json) || {
++    log_error "buildspec.json has no obs-studio hash for 'ubuntu-${ubuntu_version}-${host_arch}'."
++    return 2
++  }
++  obs_package="./.deps/OBS-Studio-${obs_version}-Ubuntu-${ubuntu_version}-${host_arch}.deb"
++
++  mkdir -p .deps
++  curl --fail --location --silent --show-error --retry 3 --output "${obs_package}" \
++    "https://github.com/obsproject/obs-studio/releases/download/${obs_version}/${obs_package:t}"
++  printf '%s  %s\n' "${obs_hash}" "${obs_package}" | sha256sum --check
+ 
+   sudo apt-get install ${apt_args} \
+     build-essential \
+     libgles2-mesa-dev \
+     libsimde-dev \
+-    obs-studio
+-
+-  local -a _qt_packages=()
+-
+-  if (( QT_VERSION == 5 )) {
+-    _qt_packages+=(
+-      qtbase5-dev${suffix}
+-      libqt5svg5-dev${suffix}
+-      qtbase5-private-dev${suffix}
+-      libqt5x11extras5-dev${suffix}
+-    )
+-  } else {
+-    _qt_packages+=(
+-      qt6-base-dev${suffix}
+-      libqt6svg6-dev${suffix}
+-      qt6-base-private-dev${suffix}
+-    )
+-  }
++    "${obs_package}"
+ 
+-  sudo apt-get install ${apt_args} ${_qt_packages}
++  sudo apt-get install ${apt_args} \
++    qt6-base-dev${suffix} \
++    libqt6svg6-dev${suffix} \
++    qt6-base-private-dev${suffix}
+   log_group
+ }
+diff --git a/.github/workflows/build-project.yaml b/.github/workflows/build-project.yaml
+index a3d4663..500ee3e 100644
+--- a/.github/workflows/build-project.yaml
++++ b/.github/workflows/build-project.yaml
+@@ -73,7 +73,7 @@ jobs:
+ 
+   macos-build:
+     name: Build for macOS 🍏
+-    runs-on: macos-15
++    runs-on: macos-26
+     needs: check-event
+     defaults:
+       run:
+@@ -90,9 +90,7 @@ jobs:
+           : Set Up Environment 🔧
+           if (( ${+RUNNER_DEBUG} )) setopt XTRACE
+ 
+-          print '::group::Enable Xcode 16.1'
+-          sudo xcode-select --switch /Applications/Xcode_16.1.0.app/Contents/Developer
+-          print '::endgroup::'
++          xcodebuild -version
+ 
+           print '::group::Clean Homebrew Environment'
+           local -a unwanted_formulas=()
+@@ -179,7 +177,7 @@ jobs:
+     name: Build for Ubuntu 🐧
+     strategy:
+       matrix:
+-        os: [ubuntu-24.04]
++        os: [ubuntu-26.04]
+     runs-on: ${{ matrix.os }}
+     needs: check-event
+     defaults:
+diff --git a/.github/workflows/push.yaml b/.github/workflows/push.yaml
+index 8f44669..3b1ba25 100644
+--- a/.github/workflows/push.yaml
++++ b/.github/workflows/push.yaml
+@@ -74,7 +74,7 @@ jobs:
+           variants=(
+             'windows-x64;zip|exe'
+             'macos-universal;tar.xz|pkg'
+-            'ubuntu-24.04-x86_64;tar.xz|deb|ddeb'
++            'ubuntu-26.04-x86_64;tar.xz|deb|ddeb'
+             'sources;tar.xz'
+           )
+ 
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index d2db12c..f340d92 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -32,8 +32,18 @@ if(ENABLE_QT)
+     ${CMAKE_PROJECT_NAME}
+     PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON
+   )
++  if(APPLE)
++    # On GitHub's macOS runners moc fails with "conflicting deployment targets" without this
++    set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES AUTOMOC_COMPILER_PREDEFINES OFF)
++  endif()
+ endif()
+ 
+ target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.c)
+ 
+ set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
++
++# manifest.json: what OBS shows in its Plugin Manager
++file(READ "${CMAKE_CURRENT_SOURCE_DIR}/buildspec.json" _buildspec)
++string(JSON PLUGIN_DISPLAY_NAME GET "${_buildspec}" displayName)
++configure_file(cmake/manifest.json.in manifest.json @ONLY)
++target_add_resource(${CMAKE_PROJECT_NAME} "${CMAKE_CURRENT_BINARY_DIR}/manifest.json")
+diff --git a/CMakePresets.json b/CMakePresets.json
+index 21fd22a..1753930 100644
+--- a/CMakePresets.json
++++ b/CMakePresets.json
+@@ -17,7 +17,7 @@
+     {
+       "name": "macos",
+       "displayName": "macOS Universal",
+-      "description": "Build for macOS 12.0+ (Universal binary)",
++      "description": "Build for macOS 13.0+ (Universal binary)",
+       "inherits": ["template"],
+       "binaryDir": "${sourceDir}/build_macos",
+       "condition": {
+@@ -28,7 +28,7 @@
+       "generator": "Xcode",
+       "warnings": {"dev": true, "deprecated": true},
+       "cacheVariables": {
+-        "CMAKE_OSX_DEPLOYMENT_TARGET": "12.0",
++        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0",
+         "CMAKE_OSX_ARCHITECTURES": "arm64;x86_64",
+         "CODESIGN_IDENTITY": "$penv{CODESIGN_IDENT}",
+         "CODESIGN_TEAM": "$penv{CODESIGN_TEAM}"
+@@ -38,7 +38,7 @@
+       "name": "macos-ci",
+       "inherits": ["macos"],
+       "displayName": "macOS Universal CI build",
+-      "description": "Build for macOS 12.0+ (Universal binary) for CI",
++      "description": "Build for macOS 13.0+ (Universal binary) for CI",
+       "generator": "Xcode",
+       "cacheVariables": {
+         "CMAKE_COMPILE_WARNING_AS_ERROR": true,
+diff --git a/buildspec.json b/buildspec.json
+index 55b5362..b988208 100644
+--- a/buildspec.json
++++ b/buildspec.json
+@@ -1,33 +1,34 @@
+ {
+     "dependencies": {
+         "obs-studio": {
+-            "version": "31.1.1",
++            "version": "33.0.2",
+             "baseUrl": "https://github.com/obsproject/obs-studio/archive/refs/tags",
+             "label": "OBS sources",
+             "hashes": {
+-                "macos": "39751f067bacc13d44b116c5138491b5f1391f91516d3d590d874edd21292291",
+-                "windows-x64": "2c8427c10b55ac6d68008df2e9a3e82f4647aaad18f105e30d4713c2de678ccf"
++                "macos": "755598c6051dc40c92092932a33de254b0fa9c97fb9af72f8fcf7be66c4ea91a",
++                "windows-x64": "755598c6051dc40c92092932a33de254b0fa9c97fb9af72f8fcf7be66c4ea91a",
++                "ubuntu-26.04-x86_64": "ba2269e16c46c004eda8276bc7334f64fd462f29126dc2fd995f079e86093259"
+             }
+         },
+         "prebuilt": {
+-            "version": "2025-07-11",
++            "version": "2026-10-23",
+             "baseUrl": "https://github.com/obsproject/obs-deps/releases/download",
+             "label": "Pre-Built obs-deps",
+             "hashes": {
+-                "macos": "495687e63383d1a287684b6e2e9bfe246bb8f156fe265926afb1a325af1edd2a",
+-                "windows-x64": "c8c642c1070dc31ce9a0f1e4cef5bb992f4bff4882255788b5da12129e85caa7"
++                "macos": "6ded92c5d97f1d1b5effa07be13cc9f539826aa9c65013a15872328e39acffbf",
++                "windows-x64": "7508972a867a0ef68c26cd8bdba61fd999edd0a92fa9eb9585774de9bf51bfbe"
+             }
+         },
+         "qt6": {
+-            "version": "2025-07-11",
++            "version": "2026-10-23",
+             "baseUrl": "https://github.com/obsproject/obs-deps/releases/download",
+             "label": "Pre-Built Qt6",
+             "hashes": {
+-                "macos": "d3f5f04b6ea486e032530bdf0187cbda9a54e0a49621a4c8ba984c5023998867",
+-                "windows-x64": "0e76bf0555dd5382838850b748d3dcfab44a1e1058441309ab54e1a65b156d0a"
++                "macos": "b216560cea8497207f9fc350c713716fb84aec6b973bb0ff8ac6add7734abad5",
++                "windows-x64": "78cd7a138464bb6edcdd3b85fcd63a5a7c69e369629963f3bc395bab74fb3f47"
+             },
+             "debugSymbols": {
+-                "windows-x64": "11b7be92cf66a273299b8f3515c07a5cfb61614b59a4e67f7fc5ecba5e2bdf21"
++                "windows-x64": "5c97809dcb663a51e5b5f47983359d03a213a8c711c4b158a1b62429b8dff6be"
+             }
+         }
+     },
+diff --git a/cmake/linux/defaults.cmake b/cmake/linux/defaults.cmake
+index f38b44a..0505b2c 100644
+--- a/cmake/linux/defaults.cmake
++++ b/cmake/linux/defaults.cmake
+@@ -35,6 +35,7 @@ set(
+   \\.github/
+   \\.gitignore
+   \\.ccache/
++  \\.deps/
+   build_.*
+   cmake/\\.CMakeBuildNumber
+   release/
+diff --git a/cmake/macos/buildspec.cmake b/cmake/macos/buildspec.cmake
+index c189782..14d556c 100644
+--- a/cmake/macos/buildspec.cmake
++++ b/cmake/macos/buildspec.cmake
+@@ -16,7 +16,7 @@ function(_check_dependencies_macos)
+   set(prebuilt_destination "obs-deps-VERSION-ARCH")
+   set(qt6_filename "macos-deps-qt6-VERSION-ARCH-REVISION.tar.xz")
+   set(qt6_destination "obs-deps-qt6-VERSION-ARCH")
+-  set(obs-studio_filename "VERSION.tar.gz")
++  set(obs-studio_filename "VERSION.zip")
+   set(obs-studio_destination "obs-studio-VERSION")
+   set(dependencies_list prebuilt qt6 obs-studio)
+ 
+diff --git a/cmake/manifest.json.in b/cmake/manifest.json.in
+new file mode 100644
+index 0000000..35c8791
+--- /dev/null
++++ b/cmake/manifest.json.in
+@@ -0,0 +1,16 @@
++{
++  "display_name": "@PLUGIN_DISPLAY_NAME@",
++  "id": "@CMAKE_PROJECT_NAME@",
++  "name": "@CMAKE_PROJECT_NAME@",
++  "version": "@PLUGIN_VERSION@",
++  "authors": ["@PLUGIN_AUTHOR@"],
++  "description": "",
++  "os_arch": "windows-x64, macos, ubuntu-x86_64",
++  "urls": {
++    "repository": "@PLUGIN_WEBSITE@",
++    "website": "@PLUGIN_WEBSITE@",
++    "support": "@PLUGIN_WEBSITE@"
++  },
++  "has_banner": false,
++  "has_icon": false
++}
+diff --git a/cmake/windows/helpers.cmake b/cmake/windows/helpers.cmake
+index 1510cd8..ad97863 100644
+--- a/cmake/windows/helpers.cmake
++++ b/cmake/windows/helpers.cmake
+@@ -22,12 +22,12 @@ function(set_target_properties_plugin target)
+ 
+   set_target_properties(${target} PROPERTIES VERSION 0 SOVERSION ${PLUGIN_VERSION})
+ 
+-  install(TARGETS ${target} RUNTIME DESTINATION "${target}/bin/64bit" LIBRARY DESTINATION "${target}/bin/64bit")
++  install(TARGETS ${target} RUNTIME DESTINATION "${target}" LIBRARY DESTINATION "${target}")
+ 
+   install(
+     FILES "$<TARGET_PDB_FILE:${target}>"
+     CONFIGURATIONS RelWithDebInfo Debug Release
+-    DESTINATION "${target}/bin/64bit"
++    DESTINATION "${target}"
+     OPTIONAL
+   )
+ 

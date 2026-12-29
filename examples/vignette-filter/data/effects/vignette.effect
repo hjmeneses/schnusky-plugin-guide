@@ -1,0 +1,45 @@
+uniform float4x4 ViewProj;
+uniform texture2d image;   // the source under the filter; libobs sets it
+
+uniform float amount;      // 0 = off, 1 = black corners
+uniform float radius;      // where the darkening starts: 0 = center, 1 = corners
+uniform float softness;    // how far it takes to reach full strength
+
+sampler_state linear_clamp {
+	Filter   = Linear;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+struct VertData {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertData VSDefault(VertData v_in)
+{
+	VertData v_out;
+	v_out.pos = mul(float4(v_in.pos.xyz, 1.0), ViewProj);
+	v_out.uv  = v_in.uv;
+	return v_out;
+}
+
+float4 PSVignette(VertData v_in) : TARGET
+{
+	float4 rgba = image.Sample(linear_clamp, v_in.uv);
+
+	// 0 at the center, 1 at the corners
+	float dist = length(v_in.uv - 0.5) * 1.41421356;
+	float shade = 1.0 - amount * smoothstep(radius, radius + softness, dist);
+
+	return float4(rgba.rgb * shade, rgba.a);
+}
+
+technique Draw
+{
+	pass
+	{
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSVignette(v_in);
+	}
+}

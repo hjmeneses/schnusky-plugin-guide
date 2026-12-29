@@ -1,0 +1,2 @@
+# Keep the patch exactly as is: with Windows line endings, git apply rejects it
+*.patch -text
