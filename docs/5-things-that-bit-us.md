@@ -5,6 +5,7 @@ Real problems from real plugins, and what fixed them. Find your symptom, jump to
 | What you see | Go to |
 |---|---|
 | The Plugin Manager says "Legacy" | [The folder that moved](#the-folder-that-moved) |
+| `apt` wants to remove OBS to install my plugin | [The plugin that wanted to replace OBS](#the-plugin-that-wanted-to-replace-obs) |
 | It stopped compiling with OBS 33 | [Things OBS 33 took away](#things-obs-33-took-away) |
 | My shader works on Windows but not on Mac or Linux | [It works on my machine](#it-works-on-my-machine) |
 | I edit the shader and nothing changes | [The shader that wouldn't update](#the-shader-that-wouldnt-update) |
@@ -25,16 +26,53 @@ Real problems from real plugins, and what fixed them. Find your symptom, jump to
 
 ### The folder that moved
 
-**What happened.** OBS 33 changed where plugins live. The old Windows layout still loads, but it's marked "Legacy", and OBS only promises to keep loading those until OBS 34.
+**What happened.** OBS 33 changed where plugins live, on Windows and on Linux. The old layout still loads, but it's marked "Legacy", and OBS only promises to keep loading those until OBS 34.
 
 ```
-Before:  plugins\my-plugin\bin\64bit\my-plugin.dll
-Now:     plugins\my-plugin\my-plugin.dll
+Windows
+  Before:  plugins\my-plugin\bin\64bit\my-plugin.dll
+  Now:     plugins\my-plugin\my-plugin.dll
+
+Linux, from a .deb
+  Before:  /usr/lib/x86_64-linux-gnu/obs-plugins/my-plugin.so
+           /usr/share/obs/obs-plugins/my-plugin/
+  Now:     /usr/lib/x86_64-linux-gnu/obs-modules/plugins/my-plugin.so
+           /usr/share/obs/obs-modules/plugins/my-plugin/
 ```
 
-**The fix.** Put the DLL next to `data`. In the template that's two lines in `cmake/windows/helpers.cmake`, and [our patch](../patches/template-obs33.patch) already changes them. If there's a copy in each place, OBS loads the new one and skips the old one.
+**The fix.** On Windows, put the DLL next to `data`. On Linux, change `obs-plugins` to `obs-modules/plugins`. In the template that's a few lines in `cmake/windows/helpers.cmake` and `cmake/linux/helpers.cmake`, and [our patch](../patches/template-obs33.patch) already changes them. If there's a copy in each place, OBS loads the new one and skips the old one.
 
 OBS's own explanation is [here](https://obsproject.com/kb/legacy-plugin-developer-info).
+
+### The plugin that wanted to replace OBS
+
+**What happened.** OBS 32 doesn't look in the new Linux folder, so a plugin built for OBS 33 has no business being installed there. We were trying out [the pull request that brings OBS 33 to the template](https://github.com/obsproject/obs-plugintemplate/pull/172) on Ubuntu 26.04, which comes with OBS 32.1. We expected `apt` to say no. It said this:
+
+```
+Installing:
+  plugintemplate-for-obs
+
+REMOVING:
+  obs-studio
+```
+
+**Why.** The package said `Breaks: obs-studio (<< 33~)`, which means "I can't be here together with an old OBS". Removing OBS is a perfectly good way to make that true, and nothing in the package said it needed OBS at all.
+
+It's easy to miss. If you build with the OBS from the PPA, the package picks up a dependency on `obs-studio` on its own, and then `apt` does refuse.
+
+**The fix.** Say what you need, not what you can't stand. In `cmake/linux/defaults.cmake`:
+
+```cmake
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "obs-studio (>= 33~)")
+```
+
+Now `apt` stops and leaves OBS alone:
+
+```
+plugintemplate-for-obs : Depends: obs-studio (>= 33~) but 32.1.0-0ubuntu3 is to be installed
+```
+
+Our patch has it. To check your own package, run `dpkg-deb -f my-plugin.deb Depends Breaks`, and try the install with `apt-get install -s`, which only pretends.
 
 ### Things OBS 33 took away
 

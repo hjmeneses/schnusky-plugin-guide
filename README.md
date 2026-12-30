@@ -61,8 +61,8 @@ On Windows and macOS, drop the one you want into the template. [Chapter 1](docs/
 ## What's been tested
 
 - **Examples:** built and run in OBS 33.0.3 on Ubuntu 26.04, with a [smoke test](tests/smoke.c) that checks the pixels, the sound and the memory. They have not been run on Windows or macOS.
-- **Template patch:** built from start to finish on Ubuntu 26.04. The Windows and macOS changes are the ones our own plugins use in their GitHub builds.
-- **The stories:** they come from the commit history of [our plugins](https://github.com/hjmeneses). Each one links to where it happened.
+- **Template patch:** built from start to finish on Ubuntu 26.04. With its `.deb`, the gradient example loads and draws in OBS 33.0.2, and `apt` refuses to install it on OBS 32.1. The Windows and macOS changes are the ones our own plugins use in their GitHub builds.
+- **The stories:** they come from the commit history of [our plugins](https://github.com/hjmeneses), and one from trying out a change to the official template. Each one links to where it happened.
 
 Everything here is about OBS 33. OBS moves, so if something no longer matches, [open an issue](../../issues).
 

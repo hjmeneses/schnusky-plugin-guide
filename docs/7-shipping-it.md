@@ -23,17 +23,20 @@ GitHub creates a **draft** release with a `.zip` for Windows, a `.pkg` for macOS
 
 Look at that last part twice. We once had drafts with no `.deb`, and nothing had failed.
 
+Open the Windows `.zip` too. The first thing inside should be a folder called `my-plugin`, with the DLL and `data` in it. If the DLL is loose at the top, whoever unzips it into `plugins` ends up with a plugin OBS can't find.
+
 ## Telling people how to install it
 
 Assume they've never installed a plugin. This is what we put in every README:
 
 > - **Windows:** with OBS closed, unzip the `.zip` into `C:\ProgramData\obs-studio\plugins`.
-> - **Ubuntu:** `sudo apt install ./my-plugin-<version>-x86_64-linux-gnu.deb`
+> - **Ubuntu:** `sudo apt install ./my-plugin-<version>-x86_64-linux-gnu.deb` (needs OBS 33 or newer)
 > - **macOS:** install the `.pkg`.
 
-Two things people will ask:
+Three things people will ask:
 
 - **"Windows doesn't let me delete the old version."** If an installer put it there as administrator, a normal user can add files but not remove them. They need administrator permission.
+- **"`apt` says it depends on `obs-studio (>= 33~)`."** Their OBS is too old, and `apt` is doing them a favor. Ubuntu 26.04 comes with OBS 32.1. They can get OBS 33 from the OBS team's PPA, `ppa:obsproject/obs-studio`. [Why we ask for it](5-things-that-bit-us.md#the-plugin-that-wanted-to-replace-obs).
 - **"I installed the `.deb` and it isn't there."** It installs under `/usr`, but the OBS `.deb` from GitHub lives in `/usr/local` and doesn't look in `/usr`. The [Squircle README](https://github.com/hjmeneses/schnusky-squircle#macos-and-linux) shows the workaround.
 
 ## manifest.json

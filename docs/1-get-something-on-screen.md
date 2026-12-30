@@ -47,7 +47,8 @@ git apply ../schnusky-plugin-guide/patches/template-obs33.patch
 <summary>What the patch changes</summary>
 
 - Builds against OBS 33.0.2 instead of 31.1.1.
-- Installs to the new plugin folder on Windows, so OBS doesn't tag you as "Legacy".
+- Installs to the new plugin folders on Windows and Linux, so OBS doesn't tag you as "Legacy".
+- Makes the `.deb` ask for OBS 33 or newer, so nobody installs it on an OBS that can't load it.
 - Uses the `ubuntu-26.04` and `macos-26` machines on GitHub.
 - On Ubuntu, gets OBS from its official release instead of the PPA.
 - Generates `manifest.json`, which is what the Plugin Manager reads.
@@ -56,6 +57,8 @@ git apply ../schnusky-plugin-guide/patches/template-obs33.patch
 
 If `git apply` complains, the template has moved on since we wrote this. Good news, probably: check whether it already supports OBS 33 and skip the patch.
 </details>
+
+**The official template is getting there too.** At the end of December 2026 there's an open [pull request](https://github.com/obsproject/obs-plugintemplate/pull/172) that moves it to the new folders and adds `manifest.json`. It can also build a second package for OBS 32 and older (`ENABLE_BUILD_LEGACY`), which our patch doesn't do. It leaves the OBS version (31.1.1) and the GitHub machines as they were, so those you'd still change yourself. Use one or the other, not both: they change the same files.
 
 Now open `buildspec.json` and put your own `name`, `displayName`, `author`, `website`, `email` and `bundleId`. Don't leave the email empty: the Linux package refuses to build without one.
 
